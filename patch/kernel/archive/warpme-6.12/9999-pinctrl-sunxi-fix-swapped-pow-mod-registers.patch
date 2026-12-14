@@ -1,0 +1,56 @@
+From: LeisureLadi (Ladislaus.Kehl@web.de)
+Subject: [PATCH] pinctrl: sunxi: fix swapped PIO_POW_MOD_SEL/CTL offsets
+
+On H616/H618 the BIAS_VOLTAGE_PIO_POW_MODE_CTL branch wrote the 2.5V
+mode bit into PIO_POW_MOD_SEL (0x340) and the 1.8V select bit into
+PIO_POW_MOD_CTL (0x344). For a 1.8V bank (PC, eMMC) this yields
+SEL=0x18/CTL=0x04 (2.5V mode) instead of SEL=0x1C/CTL=0x00, which
+breaks eMMC HS200 (CMD6 timeout after switching to 150 MHz).
+
+Also rename PIO_POW_MOD_SEL_OFS to PIO_POW_MOD_CTL_OFS as in mainline,
+since the 0x004 offset addresses the CTL register, not SEL.
+
+diff -ruN a/drivers/pinctrl/sunxi/pinctrl-sunxi.c b/drivers/pinctrl/sunxi/pinctrl-sunxi.c
+--- a/drivers/pinctrl/sunxi/pinctrl-sunxi.c	2026-12-14 13:40:35.184179363 +0100
++++ b/drivers/pinctrl/sunxi/pinctrl-sunxi.c	2026-12-14 13:44:39.407475856 +0100
+@@ -736,9 +736,11 @@
+ 		val = uV > 1800000 && uV <= 2500000 ? BIT(bank) : 0;
+ 
+ 		raw_spin_lock_irqsave(&pctl->lock, flags);
+-		reg = readl(pctl->membase + pctl->pow_mod_sel_offset);
++		reg = readl(pctl->membase + pctl->pow_mod_sel_offset +
++			    PIO_POW_MOD_CTL_OFS);
+ 		reg &= ~BIT(bank);
+-		writel(reg | val, pctl->membase + pctl->pow_mod_sel_offset);
++		writel(reg | val, pctl->membase + pctl->pow_mod_sel_offset +
++		       PIO_POW_MOD_CTL_OFS);
+ 		raw_spin_unlock_irqrestore(&pctl->lock, flags);
+ 
+ 		fallthrough;
+@@ -746,12 +748,10 @@
+ 		val = uV <= 1800000 ? 1 : 0;
+ 
+ 		raw_spin_lock_irqsave(&pctl->lock, flags);
+-		reg = readl(pctl->membase + pctl->pow_mod_sel_offset +
+-			    PIO_POW_MOD_SEL_OFS);
++		reg = readl(pctl->membase + pctl->pow_mod_sel_offset);
+ 		reg &= ~(1 << bank);
+ 		writel(reg | val << bank,
+-		       pctl->membase + pctl->pow_mod_sel_offset +
+-		       PIO_POW_MOD_SEL_OFS);
++		       pctl->membase + pctl->pow_mod_sel_offset);
+ 		raw_spin_unlock_irqrestore(&pctl->lock, flags);
+ 		return 0;
+ 	default:
+diff -ruN a/drivers/pinctrl/sunxi/pinctrl-sunxi.h b/drivers/pinctrl/sunxi/pinctrl-sunxi.h
+--- a/drivers/pinctrl/sunxi/pinctrl-sunxi.h	2026-12-14 13:40:18.669523144 +0100
++++ b/drivers/pinctrl/sunxi/pinctrl-sunxi.h	2026-12-14 13:44:39.405491882 +0100
+@@ -94,7 +94,7 @@
+ 
+ #define PIO_POW_MOD_SEL_REG		0x340
+ #define PIO_11B_POW_MOD_SEL_REG		0x380
+-#define PIO_POW_MOD_SEL_OFS		0x004
++#define PIO_POW_MOD_CTL_OFS		0x004
+ 
+ #define PIO_BANK_K_OFFSET		0x500
+ 
